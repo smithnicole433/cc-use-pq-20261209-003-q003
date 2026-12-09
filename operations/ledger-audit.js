@@ -1,4 +1,4 @@
-import { canEnter, policy, roomOf, studentOf } from '../campus/roster.js';
+import { canEnter, machineOf, policy, roomOf, studentOf } from '../campus/roster.js';
 
 const statuses = new Set(['booked', 'displaced', 'cancelled']);
 const actions = new Set(['book', 'move', 'stop', 'cancel']);
@@ -19,6 +19,9 @@ function auditTicket(ticket, stopIndex) {
   const person = studentOf(ticket.student);
   const place = roomOf(ticket.room);
   if (!canEnter(person, place)) fail('预约票设施与用户资格不符');
+  if (person.accessible && ticket.machine && !machineOf(ticket.machine).accessible) {
+    fail('无障碍学生的预约落在非无障碍机位');
+  }
   let location;
   let status;
   for (const [index, event] of ticket.history.entries()) {
@@ -56,7 +59,8 @@ function auditTicket(ticket, stopIndex) {
 }
 
 function sameLocation(left, right) {
-  return right && left.room === right.room && left.day === right.day && left.start === right.start;
+  return right && left.room === right.room && left.day === right.day && left.start === right.start &&
+    (left.machine ?? null) === (right.machine ?? null);
 }
 
 function auditStop(stop) {
@@ -98,6 +102,7 @@ export function verifyState(state) {
 
   const tickets = new Map();
   const seats = new Map();
+  const unitSeats = new Map();
   const daily = new Set();
   for (const ticket of state.tickets) {
     auditTicket(ticket, stops);
@@ -113,6 +118,14 @@ export function verifyState(state) {
     const occupied = (seats.get(key) ?? 0) + 1;
     if (unavailable.has(key) || occupied > roomOf(ticket.room).machines) fail('时段占用超出容量');
     seats.set(key, occupied);
+    if (ticket.machine) {
+      const unit = machineOf(ticket.machine);
+      if (unit.room !== ticket.room) fail('预约票机位与设施不符');
+      const unitKey = [ticket.machine, ticket.day, ticket.start].join('/');
+      const unitOccupied = (unitSeats.get(unitKey) ?? 0) + 1;
+      if (unitOccupied > 1) fail('同一机位同一时段被重复占用');
+      unitSeats.set(unitKey, unitOccupied);
+    }
   }
   for (const stop of stops.values()) {
     for (const id of stop.affected) {

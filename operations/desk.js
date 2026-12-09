@@ -1,7 +1,7 @@
 import { conflict, denied, invalid, isFuture, readReason, readRevision, readServiceDay } from '../campus/roster.js';
 import { readSubmission, serviceDates, studentOf, unknown } from '../campus/roster.js';
 import { handoff } from './handoff.js';
-import { allowBooking, alternatives, bookingInput, inventory, stopInput } from './capacity.js';
+import { allowBooking, alternatives, bookingInput, inventory, placementFor, stopInput } from './capacity.js';
 
 function ticketOf(state, student, id) {
   const ticket = state.tickets.find(item => item.id === id && item.student === student);
@@ -20,7 +20,7 @@ function history(ticket, type, time, data) {
   ticket.history.push({ revision: ticket.revision, type, time, ...data });
 }
 
-const position = item => ({ room: item.room, day: item.day, start: item.start });
+const position = item => ({ room: item.room, day: item.day, start: item.start, machine: item.machine ?? null });
 
 function requireRevision(ticket, expected) {
   if (ticket.revision !== expected) {
@@ -65,7 +65,8 @@ export class Desk {
     studentOf(student);
     return this.journal.read(state => {
       const ticket = ticketOf(state, student, id);
-      return { ticket, alternatives: alternatives(state, ticket, this.clock) };
+      return { ticket, alternatives: alternatives(state, ticket, this.clock),
+        placement: placementFor(state, ticket, this.clock) };
     });
   }
 
@@ -123,18 +124,18 @@ export class Desk {
     }
     if (ticket.status !== 'displaced') throw conflict('move-state', '只调整受停机影响的预约');
     if (parameters.choice.day !== ticket.day) throw conflict('move-date', '请选择同一服务日的替代时段');
-    allowBooking(state, actor, parameters.choice, this.clock, ticket.id);
+    const resolved = allowBooking(state, actor, parameters.choice, this.clock, ticket.id);
     const from = position(ticket);
-    Object.assign(ticket, parameters.choice, { status: 'booked' });
+    Object.assign(ticket, resolved, { status: 'booked' });
     history(ticket, 'move', time, { from, to: position(ticket) });
     return { ticket };
   }
 
   #book(state, actor, choice, time) {
-    allowBooking(state, actor, choice, this.clock);
+    const resolved = allowBooking(state, actor, choice, this.clock);
     const ticket = {
       id: 'T' + state.nextTicket++, student: actor, status: 'booked',
-      revision: 0, history: [], ...choice,
+      revision: 0, history: [], ...resolved,
     };
     history(ticket, 'book', time, { at: position(ticket) });
     state.tickets.push(ticket);

@@ -32,6 +32,12 @@ function summarizeSlot(room, slot, tickets) {
     status: slot.expired ? 'past' : slot.stopped ? 'stopped' : slot.free === 0 ? 'full' : 'open',
     ...ticketCounts(tickets.filter(ticket => ticket.room === room.id && ticket.start === slot.start)),
     free: slot.free,
+    viewerFree: slot.viewerFree ?? slot.free,
+    machines: slot.machines.map(machine => ({
+      id: machine.id, label: machine.label, accessible: machine.accessible,
+      status: machine.status, ticket: machine.ticket,
+    })),
+    protection: slot.protection ?? null,
   };
 }
 

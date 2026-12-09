@@ -60,16 +60,41 @@ function go(section, args) {
   return render(section, args);
 }
 
+function machineStateText(machine, slot, room) {
+  if (!room.eligible) return '当前宿舍不可用';
+  if (machine.status === 'stopped') return '停机';
+  if (machine.status === 'expired') return '时段已开始';
+  if (machine.status === 'booked') return '已约';
+  if (machine.bookable) return machine.accessible ? '无障碍同学可领取' : '可预约';
+  if (machine.accessible && !slot.protection?.released) {
+    return '保护中 · ' + slot.protection.releaseLabel + ' 起向普通学生释放';
+  }
+  return machine.accessible ? '无障碍机位' : '当前身份不可用';
+}
+
 async function availability(api, active) {
   const data = await api.slots();
   if (!active()) return;
   for (const room of data.rooms) {
     const article = directory.querySelector('[data-place="' + room.id + '"]');
     for (const slot of room.slots) {
-      const control = article.querySelector('[data-start="' + slot.start + '"]');
-      control.disabled = !room.eligible || slot.free < 1;
-      control.previousElementSibling.textContent = slot.expired ? '已开始'
-        : slot.stopped ? '停机' : slot.free ? '余 ' + slot.free + ' 台' : '已约满';
+      const control = article.querySelector('[data-book][data-start="' + slot.start + '"]');
+      control.disabled = !room.eligible || slot.viewerFree < 1;
+      control.previousElementSibling.textContent = !room.eligible ? '宿舍资格不符'
+        : slot.expired ? '已开始'
+        : slot.stopped ? '停机'
+        : slot.viewerFree ? '余 ' + slot.viewerFree + ' 台'
+        : room.accessibleViewer
+          ? (slot.machines.some(machine => machine.accessible) ? '无障碍机已约满' : '无无障碍机位')
+          : '已约满';
+      for (const machine of slot.machines) {
+        const row = article.querySelector('[data-machine-row="' + machine.id + '"]');
+        if (!row) continue;
+        const state = row.querySelector('[data-machine-state]');
+        if (state) state.textContent = machineStateText(machine, slot, room);
+        row.classList.toggle('is-bookable', Boolean(machine.bookable));
+        row.classList.toggle('is-booked', machine.status === 'booked');
+      }
     }
   }
   changed = false;

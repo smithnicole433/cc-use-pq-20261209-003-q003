@@ -10,8 +10,9 @@
 - `npm test` 验证资格与容量、并发时的预约规则、重复提交、交班及档案读回。
 - `npm run build` 生成整包与按需包。使用 `/?delivery=full` 对照整包页面。
 - `npm run acceptance` 在真实 Chromium 的移动视口、冷缓存及约 650 Kib/s 下行工况下，核对两种包的首屏脚本传输、布局偏移和同一预约、停机、改约、交班流程。默认使用镜像内 Chromium 1194，可用 `CHROMIUM_EXECUTABLE` 指定可执行文件。
+- `npm run acceptance:access` 同样在真实 Chromium 冷缓存下核对练习 003：普通学生首开目录、可查三处设施时入口脚本传输不超过 8 KiB；并用 `can`（陈可行，无障碍）与 `lin` 两个身份，在释放窗口前后通过真实 API 预约与档案读回核对同一次机台分配，另在页面上由无障碍身份实际办理一张票。
 
-`CAMPUS_STATE` 可指定档案路径，默认 `.state/journal.json`。一个本地进程负责一个档案文件。此工作台仅监听本机回环地址，使用虚构学生和运营入口，身份选择仅供演示。
+`CAMPUS_STATE` 可指定档案路径，默认 `.state/journal.json`。一个本地进程负责一个档案文件。此工作台仅监听本机回环地址，使用虚构学生和运营入口，身份选择仅供演示。`CAMPUS_NOW`（ISO 时间）可固定服务时钟，便于在释放窗口前后做核对；不设置时使用真实时钟。
 
 ## 办理规则
 
@@ -19,11 +20,20 @@
 
 同一时段的停机不能重叠。停机会取消该时段的容量并将原有预约转为待安置。恢复重新开放余位，原票保持待安置，学生可查看同日可选时段并按当前票面改约。票号和历史记录保留，旧票面操作返回当前版本。若重发同一操作编号和请求，则返回原回执。
 
+### 无障碍机位与保护名额
+
+- 活动中心两台洗衣机逐台登记为 `commons-a`（A 机位，唯一支持无障碍操作）与 `commons-b`（B 机位，普通）；北苑、东苑的机台均为普通机位。
+- 演示身份 `can`（陈可行，下拉框显示「陈可行（无障碍）」；`accessible`、`wheel`、`an` 等入口别名也落到该身份）需要无障碍操作，只能领取 `commons-a`。普通学生在释放窗口前只能预约普通机（活动中心为 `commons-b`）。
+- 每个时段开场前 30 分钟为保护释放点（17:00 场为 16:30，依此类推，校园时区）。到点仍未被承诺的 `commons-a` 名额自动对普通学生开放；页面每个时段都展示释放时刻与该机位的实时状态。
+- 票在预约或改约成功时锁定具体 `machine`（机位号），此后任何保护需求、名额释放或普通名额变化都不会挪动已确认的票；后到的无障碍需求在 A 机位已被占用时收到 `accessible-full`，不会改写既有票据。
+- 无障碍票因停机转为待安置时，替代时段只列出该身份真正能用的无障碍机位；若所有候选都不可用，票页「机台与安置结果」列出每个设施/时段不能安置的原因（停机、已约满、无无障碍机位、宿舍资格不符等），票据保持待安置与履约状态可查。
+- 同一时段的三个口径来自同一机位台账：普通学生看到的 `viewerFree`/`bookableMachines`（可约承诺）、`protection.remaining`（保护名额剩余）与无障碍学生可领取的 `machines[].id`（具体机位）完全相容；保留既有 `free` 字段表示含保护机在内的物理余位。
+
 ## 服务接口
 
-- `GET /api/residents/<身份>/availability?day=<服务日>` 提供资格、状态及余位。
-- `GET /api/residents/<身份>/tickets` 返回个人票据，附加 `/<票号>` 可读历史与替代时段。
-- `POST /api/residents/<身份>/book` 接受 `request`、`room`、`day`、`start`。
-- `POST /api/residents/<身份>/move/<票号>` 在预约字段上增加当前 `revision`。取消使用 `POST /api/residents/<身份>/cancel/<票号>`，只提交 `request` 和 `revision`。
+- `GET /api/residents/<身份>/availability?day=<服务日>` 提供资格、状态及余位；每个时段含 `free`（物理余位）、`viewerFree`、`bookableMachines`、`machines[]`（逐台状态）与 `protection`（保护名额、剩余、释放时刻、是否已释放）。
+- `GET /api/residents/<身份>/tickets` 返回个人票据，附加 `/<票号>` 可读历史、替代时段与 `placement`（可用机台、不能安置原因、本票锁定机位）。
+- `POST /api/residents/<身份>/book` 接受 `request`、`room`、`day`、`start`，可选 `machine` 指定具体机位；省略时按身份与释放规则确定性分配，回执 `ticket.machine` 为实际锁定机位。
+- `POST /api/residents/<身份>/move/<票号>` 在预约字段上增加当前 `revision`（同样可带 `machine`）。取消使用 `POST /api/residents/<身份>/cancel/<票号>`，只提交 `request` 和 `revision`。
 - `GET /api/maintenance` 查停机单。向同一路径提交 `request`、`room`、`day`、`starts`、`reason` 登记停机；向 `/api/maintenance/<停机号>` 提交 `request`、`reason` 恢复。
-- `GET /api/handoff?day=<服务日>` 查询交班数据。下载路径为 `/api/handoff/export?day=<服务日>`。
+- `GET /api/handoff?day=<服务日>` 查询交班数据（含逐机位分配）。下载路径为 `/api/handoff/export?day=<服务日>`。

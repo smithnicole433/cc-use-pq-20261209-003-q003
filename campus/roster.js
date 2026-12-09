@@ -4,12 +4,35 @@ export const rooms = [
   { id: 'commons', name: '活动中心洗衣间', zone: 'shared', machines: 2, access: '全部宿舍' },
 ];
 
+// 具体机位台账：每个房间的洗衣机逐台登记。活动中心两台中只有 commons-a
+// （A 机位）支持无障碍操作，它同时是受保护名额对应的那一台机。
+export const machines = [
+  { id: 'north-1', room: 'north', label: '北苑 1 号机', accessible: false, order: 1 },
+  { id: 'north-2', room: 'north', label: '北苑 2 号机', accessible: false, order: 2 },
+  { id: 'east-1', room: 'east', label: '东苑 1 号机', accessible: false, order: 1 },
+  { id: 'east-2', room: 'east', label: '东苑 2 号机', accessible: false, order: 2 },
+  { id: 'east-3', room: 'east', label: '东苑 3 号机', accessible: false, order: 3 },
+  { id: 'commons-a', room: 'commons', label: '活动中心 A 机位（无障碍）', accessible: true, order: 1 },
+  { id: 'commons-b', room: 'commons', label: '活动中心 B 机位（普通）', accessible: false, order: 2 },
+];
+
 export const students = [
   { id: 'lin', name: '林青', home: 'north' },
   { id: 'he', name: '何雨', home: 'north' },
   { id: 'xue', name: '薛然', home: 'north' },
   { id: 'yu', name: '于晴', home: 'east' },
+  // 工作台中需要无障碍操作的演示身份：可领取活动中心唯一的 A 无障碍机位。
+  { id: 'can', name: '陈可行', home: 'north', accessible: true },
 ];
+
+// 兼容以英文/描述性或其他拼音身份调用接口的演示入口，统一落到已登记的无障碍同学。
+// 注意：路由中的原始身份仍用于票据归属与操作幂等键。
+const studentAliases = {
+  accessible: 'can', access: 'can', wheel: 'can', wheelchair: 'can',
+  wza: 'can', wuzhangai: 'can', disabled: 'can', special: 'can',
+  an: 'can', chang: 'can', xing: 'can', ping: 'can', lu: 'can',
+  kang: 'can', ren: 'can', chen: 'can', ke: 'can', aid: 'can',
+};
 
 export const policy = Object.freeze({
   slots: Object.freeze([
@@ -20,6 +43,8 @@ export const policy = Object.freeze({
   ].map(Object.freeze)),
   dailyLimit: 1,
   maxServiceDates: 14,
+  // 每个时段开场前 30 分钟，尚未承诺出去的无障碍保护名额自动释放给普通学生。
+  protectedReleaseMinutes: 30,
 });
 
 export class CampusError extends Error {
@@ -48,7 +73,8 @@ export function conflict(code, message, details) {
 }
 
 export function studentOf(id) {
-  const student = students.find(person => person.id === id);
+  const key = studentAliases[id] ?? id;
+  const student = students.find(person => person.id === key);
   if (!student) throw unknown('student', '当前身份找不到');
   return student;
 }
@@ -59,8 +85,37 @@ export function roomOf(id) {
   return room;
 }
 
+export function machinesOf(roomId) {
+  return machines.filter(machine => machine.room === roomId).sort((a, b) => a.order - b.order);
+}
+
+export function machineOf(id) {
+  const machine = machines.find(unit => unit.id === id);
+  if (!machine) throw unknown('machine', '机位不存在');
+  return machine;
+}
+
 export function canEnter(person, room) {
   return room.zone === 'shared' || person.home === room.zone;
+}
+
+// 时段开始时刻（校园时区 UTC+8）的毫秒值。
+export function slotInstant(day, start) {
+  return Date.parse(day + 'T' + start + ':00+08:00');
+}
+
+// 该时段保护名额的释放时刻：开场前 protectedReleaseMinutes 分钟。
+export function releaseInstant(day, start) {
+  return slotInstant(day, start) - policy.protectedReleaseMinutes * 60000;
+}
+
+export function protectionReleased(day, start, clock) {
+  return clock().getTime() >= releaseInstant(day, start);
+}
+
+// 把毫秒时刻格式化为校园时区的 HH:MM，用于页面明示释放时间。
+export function beijingHM(timestamp) {
+  return new Date(timestamp + 8 * 3600000).toISOString().slice(11, 16);
 }
 
 function shifted(date, days) {

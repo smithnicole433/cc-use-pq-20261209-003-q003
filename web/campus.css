@@ -81,6 +81,45 @@ button.primary:not(:disabled):hover { background: #0a4736; }
   font-size: .89rem;
 }
 .slot-status { color: var(--ink-soft); }
+.machine-list {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: .15rem 0 0;
+  padding: .35rem 0 0;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: .2rem;
+}
+.machine-row {
+  display: flex;
+  justify-content: space-between;
+  gap: .6rem;
+  align-items: baseline;
+  font-size: .82rem;
+  color: var(--ink-soft);
+  min-width: 0;
+}
+.machine-name { font-weight: 600; color: #2c3a33; }
+.machine-state { text-align: right; overflow-wrap: anywhere; }
+.machine-row.is-accessible .machine-name::before {
+  content: "♿ ";
+  font-weight: 400;
+}
+.machine-row.is-bookable .machine-state { color: var(--accent); font-weight: 650; }
+.machine-row.is-booked .machine-state { color: #8a5a2b; }
+.protection-note, .identity-note {
+  margin: .55rem 0 0;
+  padding: .55rem .7rem;
+  border-left: 3px solid var(--accent);
+  background: var(--tint);
+  border-radius: .3rem;
+  font-size: .86rem;
+  color: #234236;
+}
+.identity-note { border-left-color: #9a7b2f; background: #f6efdd; color: #5c4a1f; }
+.machine-pick { margin: .5rem 0; font-size: .9rem; color: var(--accent); font-weight: 600; }
+.placement-result h2, .machine-heading { margin-top: 1rem; font-size: 1rem; }
+.placement-result .table-scroll { margin: .5rem 0; }
 #task-panel h2 { margin-top: 1rem; }
 .actions, .fields { margin: .65rem 0; }
 .notice { margin: .55rem 0; padding: .5rem .7rem; background: var(--tint); }
